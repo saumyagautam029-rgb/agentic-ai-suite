@@ -1,8 +1,17 @@
 from fastapi.testclient import TestClient
 
+from app.agent_service import MockSuiteRunner
 from app.main import create_app
 from app.policy_gate import PolicyConfig, evaluate_tool_call
 from app.schemas import ApprovalStatus
+
+
+class _FakeRunner(MockSuiteRunner):
+    def run_youtube(self, youtube_url: str) -> str:
+        return f"mock:{youtube_url}"
+
+    def run_finance(self, symbol: str) -> str:
+        return f"mock_finance:{symbol}"
 
 
 def test_allowlisted_tool_approved():
@@ -34,8 +43,8 @@ def test_sensitive_tool_requires_human_approval():
     assert approved.status == ApprovalStatus.APPROVED
 
 
-def test_api_analyze_happy_path_and_denial():
-    client = TestClient(create_app(analyzer=lambda url: f"mock:{url}"))
+def test_api_analyze_and_finance_with_traces_and_denial():
+    client = TestClient(create_app(runner=_FakeRunner()))
 
     ok = client.post(
         "/analyze",
@@ -48,6 +57,20 @@ def test_api_analyze_happy_path_and_denial():
     assert ok.status_code == 200
     assert ok.json()["status"] == "completed"
     assert "mock:" in ok.json()["summary"]
+
+    trace = client.get(f"/traces/{ok.json()['trace_id']}")
+    assert trace.status_code == 200
+
+    fin = client.post(
+        "/finance",
+        json={
+            "symbol": "aapl",
+            "session_id": "sess-1",
+            "requested_tools": ["finance_quote"],
+        },
+    )
+    assert fin.status_code == 200
+    assert fin.json()["summary"] == "mock_finance:AAPL"
 
     denied = client.post(
         "/analyze",
