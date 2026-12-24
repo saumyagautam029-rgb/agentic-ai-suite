@@ -13,7 +13,14 @@ class PolicyConfig:
 
 
 DEFAULT_POLICY = PolicyConfig(
-    allowlist=frozenset({"youtube_transcript", "youtube_metadata"}),
+    allowlist=frozenset(
+        {
+            "youtube_transcript",
+            "youtube_metadata",
+            "finance_quote",
+            "finance_news",
+        }
+    ),
     human_approval_required=frozenset({"publish_summary", "delete_trace"}),
 )
 
