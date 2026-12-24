@@ -19,6 +19,8 @@ DEFAULT_POLICY = PolicyConfig(
             "youtube_metadata",
             "finance_quote",
             "finance_news",
+            "publish_summary",
+            "delete_trace",
         }
     ),
     human_approval_required=frozenset({"publish_summary", "delete_trace"}),
