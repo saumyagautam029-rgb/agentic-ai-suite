@@ -1,4 +1,3 @@
-# projects/01_agentic_mcp/tests/test_policy_gate.py
 from fastapi.testclient import TestClient
 
 from app.agent_service import MockSuiteRunner
@@ -15,14 +14,18 @@ class _FakeRunner(MockSuiteRunner):
         return f"mock_finance:{symbol}"
 
 
+def _status_val(status: ApprovalStatus | str) -> str:
+    return status.value if hasattr(status, "value") else str(status)
+
+
 def test_allowlisted_tool_approved():
     decision = evaluate_tool_call(session_id="s1", tool_name="youtube_transcript")
-    assert decision.status == ApprovalStatus.APPROVED
+    assert _status_val(decision.status) == _status_val(ApprovalStatus.APPROVED)
 
 
 def test_unlisted_tool_denied():
     decision = evaluate_tool_call(session_id="s1", tool_name="shell_exec")
-    assert decision.status == ApprovalStatus.DENIED
+    assert _status_val(decision.status) == _status_val(ApprovalStatus.DENIED)
     assert decision.reason == "tool_not_allowlisted"
 
 
@@ -32,7 +35,7 @@ def test_sensitive_tool_requires_human_approval():
         human_approval_required=frozenset({"publish_summary"}),
     )
     pending = evaluate_tool_call(session_id="s1", tool_name="publish_summary", policy=policy)
-    assert pending.status == ApprovalStatus.PENDING_HUMAN
+    assert _status_val(pending.status) == _status_val(ApprovalStatus.PENDING_HUMAN)
     assert pending.approval_id == "apr_s1_publish_summary"
 
     approved = evaluate_tool_call(
@@ -41,7 +44,7 @@ def test_sensitive_tool_requires_human_approval():
         approved_tools=["publish_summary"],
         policy=policy,
     )
-    assert approved.status == ApprovalStatus.APPROVED
+    assert _status_val(approved.status) == _status_val(ApprovalStatus.APPROVED)
 
 
 def test_api_analyze_and_finance_with_traces_and_denial():
@@ -98,13 +101,13 @@ def test_api_pending_human_then_approved_retry():
     )
     assert pending.status_code == 200
     pending_body = pending.json()
-    assert pending_body["status"] == ApprovalStatus.PENDING_HUMAN.value
+    assert pending_body["status"] == _status_val(ApprovalStatus.PENDING_HUMAN)
     assert pending_body["summary"] is None
     assert pending_body["decisions"][0]["approval_id"] == "apr_sess-hitl_publish_summary"
 
     pending_trace = client.get(f"/traces/{pending_body['trace_id']}")
     assert pending_trace.status_code == 200
-    assert pending_trace.json()["status"] == ApprovalStatus.PENDING_HUMAN.value
+    assert pending_trace.json()["status"] == _status_val(ApprovalStatus.PENDING_HUMAN)
 
     approved = client.post(
         "/analyze",
@@ -119,7 +122,7 @@ def test_api_pending_human_then_approved_retry():
     approved_body = approved.json()
     assert approved_body["status"] == "completed"
     assert "mock:" in approved_body["summary"]
-    assert approved_body["decisions"][0]["status"] == ApprovalStatus.APPROVED.value
+    assert approved_body["decisions"][0]["status"] == _status_val(ApprovalStatus.APPROVED)
 
     approved_trace = client.get(f"/traces/{approved_body['trace_id']}")
     assert approved_trace.status_code == 200
