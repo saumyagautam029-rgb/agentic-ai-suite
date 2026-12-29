@@ -1,37 +1,23 @@
+﻿from dataclasses import dataclass
 from functools import lru_cache
-from typing import Literal
-
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import os
 
 
-class Settings(BaseSettings):
-    """Central application configuration loaded from environment variables."""
-
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-        case_sensitive=False,
-    )
-
-    # Application
+@dataclass(frozen=True)
+class Settings:
     app_name: str = "Agentic AI Suite"
-    app_env: Literal["development", "staging", "production"] = "development"
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    app_env: str = os.getenv("APP_ENV", "development")
+    database_url: str = os.getenv("DATABASE_URL", "sqlite:///./data/agentic_ai.db")
+    sqlite_db_path: str = os.getenv("SQLITE_DB_PATH", "./data/agentic_ai.db")
+    groq_api_key: str | None = os.getenv("GROQ_API_KEY")
+    groq_model: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    mcp_search_url: str | None = os.getenv("MCP_SEARCH_URL")
 
-    # LLM Provider
-    groq_api_key: str = Field(..., min_length=1, description="API key for Groq LLM")
-    default_model: str = "llama-3.3-70b-versatile"
-
-    # Database & Persistence
-    database_url: str = "sqlite:///./data/agentic_suite.db"
-
-    # API Governance
-    api_rate_limit_per_min: int = Field(default=60, ge=1)
+    @property
+    def environment(self) -> str:
+        return self.app_env
 
 
-@lru_cache
+@lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    """Return a cached Settings instance so .env is parsed once."""
     return Settings()
