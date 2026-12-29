@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Any, Callable
 
+import httpx
+
 from app.core.exceptions import ApprovalRequiredError, ToolExecutionError
 from app.core.logging import get_logger
 from app.policies.engine import PolicyEngine
@@ -22,6 +24,36 @@ class RegisteredTool:
     source: str = "local"
 
 
+def make_http_mcp_handler(
+    endpoint_url: str,
+    mcp_tool_name: str,
+    timeout: float = 15.0,
+    headers: dict[str, str] | None = None,
+) -> ToolHandler:
+    """Build a synchronous handler that calls an MCP tool over HTTP (JSON-RPC)."""
+
+    def _handler(args: dict[str, Any]) -> Any:
+        payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": mcp_tool_name,
+                "arguments": args,
+            },
+        }
+        with httpx.Client(timeout=timeout, headers=headers) as client:
+            response = client.post(endpoint_url, json=payload)
+            response.raise_for_status()
+            data = response.json()
+
+        if "error" in data:
+            raise RuntimeError(f"MCP error for '{mcp_tool_name}': {data['error']}")
+        return data.get("result", data)
+
+    return _handler
+
+
 class ToolRegistry:
     """Central registry for local and MCP tools with policy enforcement."""
 
@@ -34,6 +66,34 @@ class ToolRegistry:
         self._tools[tool.name] = tool
         if tool.risk_level is not None:
             self._policy._risk_map[tool.name] = tool.risk_level
+
+    def register_mcp_tool(
+        self,
+        *,
+        name: str,
+        description: str,
+        endpoint_url: str,
+        mcp_tool_name: str,
+        risk_level: RiskLevel | None = RiskLevel.LOW,
+        timeout: float = 15.0,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        """Register an external MCP tool behind the registry's policy gate."""
+        handler = make_http_mcp_handler(
+            endpoint_url=endpoint_url,
+            mcp_tool_name=mcp_tool_name,
+            timeout=timeout,
+            headers=headers,
+        )
+        self.register(
+            RegisteredTool(
+                name=name,
+                description=description,
+                handler=handler,
+                risk_level=risk_level,
+                source=f"mcp:{endpoint_url}",
+            )
+        )
 
     def list_tools(self) -> list[dict[str, Any]]:
         """Return serializable metadata for all registered tools."""
@@ -87,4 +147,3 @@ class ToolRegistry:
             arguments=args,
             output=output,
         )
-        
