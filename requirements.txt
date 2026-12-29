@@ -1,0 +1,8 @@
+﻿fastapi
+uvicorn
+pydantic
+agno
+httpx
+pytest
+ruff
+mypy

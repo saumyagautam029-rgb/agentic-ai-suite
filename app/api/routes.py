@@ -1,0 +1,108 @@
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
+
+from app.agents.orchestrator import AgentOrchestrator
+from app.db.repository import (
+    get_session_history,
+    list_pending_approvals,
+    resolve_approval,
+)
+from app.mcp.registry import RegisteredTool, ToolRegistry
+from app.schemas.agent import (
+    AgentRunRequest,
+    AgentRunResponse,
+    ApprovalRequest,
+    ApprovalStatus,
+)
+
+router = APIRouter()
+
+# Default registry with safe sample tools; swap/extend at startup as needed.
+_registry = ToolRegistry()
+_registry.register(
+    RegisteredTool(
+        name="web_search",
+        description="Search public sources for research context.",
+        handler=lambda args: {"query": args.get("query", ""), "results": []},
+    )
+)
+_registry.register(
+    RegisteredTool(
+        name="delete_record",
+        description="High-risk destructive record deletion tool.",
+        handler=lambda args: {"deleted": False},
+    )
+)
+_orchestrator = AgentOrchestrator(_registry)
+
+
+class AgentExecutePayload(AgentRunRequest):
+    """Optional tool routing fields for API-level testing."""
+
+    planned_tool: str | None = None
+    tool_arguments: dict[str, object] | None = None
+
+
+class ApprovalDecisionPayload(BaseModel):
+    """Payload to approve or reject a paused HITL action."""
+
+    decision: ApprovalStatus
+
+
+@router.get("/health")
+def health_check() -> dict[str, str]:
+    """Basic readiness probe."""
+    return {"status": "ok"}
+
+
+@router.get("/tools")
+def list_tools() -> list[dict[str, object]]:
+    """Inspect registered tools and their policy risk tiers."""
+    return _registry.list_tools()
+
+
+@router.post("/agent/run", response_model=AgentRunResponse)
+def run_agent(payload: AgentExecutePayload) -> AgentRunResponse:
+    """Execute an agent run with policy enforcement and SQLite persistence."""
+    request = AgentRunRequest(
+        session_id=payload.session_id,
+        prompt=payload.prompt,
+        agent_name=payload.agent_name,
+        metadata=payload.metadata,
+    )
+    return _orchestrator.run(
+        request,
+        planned_tool=payload.planned_tool,
+        tool_arguments=dict(payload.tool_arguments) if payload.tool_arguments else None,
+    )
+
+
+@router.get("/sessions/{session_id}/history")
+def session_history(
+    session_id: str,
+    limit: int = Query(default=20, ge=1, le=100),
+) -> list[dict[str, object]]:
+    """Retrieve persisted runs for a session."""
+    return get_session_history(session_id=session_id, limit=limit)
+
+
+@router.get("/approvals/pending", response_model=list[ApprovalRequest])
+def pending_approvals(session_id: str | None = None) -> list[ApprovalRequest]:
+    """List pending human-in-the-loop approval requests."""
+    return list_pending_approvals(session_id=session_id)
+
+
+@router.post("/approvals/{approval_id}/resolve")
+def resolve_approval_endpoint(
+    approval_id: str,
+    payload: ApprovalDecisionPayload,
+) -> dict[str, object]:
+    """Approve or reject a pending action."""
+    if payload.decision == ApprovalStatus.PENDING:
+        raise HTTPException(status_code=400, detail="Decision must be 'approved' or 'rejected'.")
+
+    updated = resolve_approval(approval_id=approval_id, new_status=payload.decision)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Pending approval not found.")
+
+    return {"approval_id": approval_id, "status": payload.decision.value}
