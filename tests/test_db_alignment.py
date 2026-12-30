@@ -1,4 +1,6 @@
-﻿from sqlalchemy import inspect
+﻿from dataclasses import replace
+
+from sqlalchemy import inspect
 
 from app.core.config import get_settings
 from app.db.database import init_db
@@ -9,29 +11,18 @@ def test_init_db_creates_both_legacy_and_orm_tables(monkeypatch, tmp_path):
     db_file = tmp_path / "suite.db"
     db_url = f"sqlite:///{db_file.as_posix()}"
 
-    monkeypatch.setenv("DATABASE_URL", db_url)
-    monkeypatch.setattr(
-        get_settings(),
-        "database_url",
-        db_url,
-        raising=False,
+    base_settings = get_settings()
+    override_settings = replace(
+        base_settings,
+        database_url=db_url,
+        sqlite_db_path=str(db_file),
     )
 
-    get_settings.cache_clear()
+    monkeypatch.setattr("app.db.session.get_settings", lambda: override_settings)
+    monkeypatch.setattr("app.db.database.get_settings", lambda: override_settings)
+
     get_engine.cache_clear()
     get_session_factory.cache_clear()
-
-    # If pydantic-settings still reads .env, bypass env_file for this test.
-    settings_cls = type(get_settings())
-    if getattr(settings_cls, "model_config", None):
-        monkeypatch.setattr(
-            "app.db.session.get_settings",
-            lambda: type("Cfg", (), {"database_url": db_url})(),
-        )
-        monkeypatch.setattr(
-            "app.db.database.get_settings",
-            lambda: type("Cfg", (), {"database_url": db_url})(),
-        )
 
     resolved = init_db()
     assert resolved == resolve_sqlite_path(db_url)
@@ -47,3 +38,6 @@ def test_init_db_creates_both_legacy_and_orm_tables(monkeypatch, tmp_path):
         "approvals",
         "audit_logs",
     }.issubset(tables)
+
+    get_engine.cache_clear()
+    get_session_factory.cache_clear()
