@@ -1,25 +1,21 @@
-import sqlite3
+﻿import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
 from app.core.config import get_settings
-from app.db.session import init_orm_db
+from app.db.session import init_orm_db, resolve_sqlite_path
+
 
 def _resolve_sqlite_path(database_url: str) -> Path:
-    """Extract a local file path from a sqlite:/// URL."""
-    prefix = "sqlite:///"
-    raw_path = database_url.removeprefix(prefix) if database_url.startswith(prefix) else database_url
-    path = Path(raw_path)
-    if not path.is_absolute():
-        path = Path.cwd() / path
-    return path
+    """Backward-compatible wrapper around resolve_sqlite_path."""
+    return resolve_sqlite_path(database_url)
 
 
 def init_db() -> Path:
     """Initialize SQLite directories and core tables if they do not exist."""
     settings = get_settings()
-    db_path = _resolve_sqlite_path(settings.database_url)
+    db_path = resolve_sqlite_path(settings.database_url)
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
     with sqlite3.connect(db_path) as conn:
@@ -55,6 +51,7 @@ def init_db() -> Path:
             """
         )
         conn.commit()
+
     init_orm_db()
     return db_path
 

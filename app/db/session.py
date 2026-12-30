@@ -1,18 +1,28 @@
 ﻿from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
-from app.db.database import _resolve_sqlite_path
 from app.db.models import Base
+
+
+def resolve_sqlite_path(database_url: str) -> Path:
+    """Extract a local file path from a sqlite:/// URL."""
+    prefix = "sqlite:///"
+    raw_path = database_url.removeprefix(prefix) if database_url.startswith(prefix) else database_url
+    path = Path(raw_path)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    return path
 
 
 def _sqlite_sqlalchemy_url() -> str:
     settings = get_settings()
-    db_path = _resolve_sqlite_path(settings.database_url)
+    db_path = resolve_sqlite_path(settings.database_url)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     return f"sqlite:///{db_path.as_posix()}"
 
