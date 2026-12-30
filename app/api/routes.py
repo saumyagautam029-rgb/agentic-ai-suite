@@ -9,6 +9,7 @@ from app.db.repository import (
 )
 from app.llm.planner import build_task_plan
 from app.mcp.registry import RegisteredTool, ToolRegistry
+from app.mcp.search_adapter import MCPSearchAdapter
 from app.schemas.agent import (
     AgentRunRequest,
     AgentRunResponse,
@@ -18,13 +19,27 @@ from app.schemas.agent import (
 
 router = APIRouter()
 
-# Default registry with safe sample tools; swap/extend at startup as needed.
+
+def _run_web_search(args: dict[str, object]) -> dict[str, object]:
+    query = str(args.get("query", ""))
+    raw_limit = args.get("limit", 5)
+    limit = raw_limit if isinstance(raw_limit, int) and raw_limit > 0 else 5
+    res = MCPSearchAdapter().search(query, limit=limit)
+    return {
+        "query": res.query,
+        "results": res.results,
+        "provider": res.provider,
+        "used_fallback": res.used_fallback,
+        "error": res.error,
+    }
+
+
 _registry = ToolRegistry()
 _registry.register(
     RegisteredTool(
         name="web_search",
-        description="Search public sources for research context.",
-        handler=lambda args: {"query": args.get("query", ""), "results": []},
+        description="Search public sources via MCP HTTP adapter with stub fallback.",
+        handler=_run_web_search,
     )
 )
 _registry.register(
