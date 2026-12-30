@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Query
+﻿from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from app.agents.orchestrator import AgentOrchestrator
@@ -7,6 +7,7 @@ from app.db.repository import (
     list_pending_approvals,
     resolve_approval,
 )
+from app.llm.planner import build_task_plan
 from app.mcp.registry import RegisteredTool, ToolRegistry
 from app.schemas.agent import (
     AgentRunRequest,
@@ -37,10 +38,11 @@ _orchestrator = AgentOrchestrator(_registry)
 
 
 class AgentExecutePayload(AgentRunRequest):
-    """Optional tool routing fields for API-level testing."""
+    """Optional tool routing and LLM planning fields for API-level testing."""
 
     planned_tool: str | None = None
     tool_arguments: dict[str, object] | None = None
+    use_llm: bool = False
 
 
 class ApprovalDecisionPayload(BaseModel):
@@ -64,11 +66,22 @@ def list_tools() -> list[dict[str, object]]:
 @router.post("/agent/run", response_model=AgentRunResponse)
 def run_agent(payload: AgentExecutePayload) -> AgentRunResponse:
     """Execute an agent run with policy enforcement and SQLite persistence."""
+    merged_metadata: dict[str, object] = dict(payload.metadata or {})
+    if payload.use_llm:
+        plan = build_task_plan(payload.prompt, use_llm=True)
+        merged_metadata["llm_plan"] = {
+            "provider": plan.provider,
+            "model": plan.model,
+            "used_fallback": plan.used_fallback,
+            "error": plan.error,
+            "summary": plan.summary,
+        }
+
     request = AgentRunRequest(
         session_id=payload.session_id,
         prompt=payload.prompt,
         agent_name=payload.agent_name,
-        metadata=payload.metadata,
+        metadata=merged_metadata,
     )
     return _orchestrator.run(
         request,
