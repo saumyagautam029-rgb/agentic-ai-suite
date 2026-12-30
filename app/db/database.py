@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Iterator
 
 from app.core.config import get_settings
-
+from app.db.session import init_orm_db
 
 def _resolve_sqlite_path(database_url: str) -> Path:
     """Extract a local file path from a sqlite:/// URL."""
@@ -55,7 +55,7 @@ def init_db() -> Path:
             """
         )
         conn.commit()
-
+    init_orm_db()
     return db_path
 
 
